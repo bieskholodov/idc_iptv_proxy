@@ -2,21 +2,21 @@
   "config": {
     "step": {
       "user": {
-        "title": "Подключение IDC ТВ",
-        "description": "Введите данные аккаунта IDC IPTV для поддержания сессии и обновления домена и токена в плейлисте.",
+        "title": "IDC TV Connection",
+        "description": "Enter your IDC IPTV account credentials to maintain the session and update the domain and token in the playlist.",
         "data": {
-          "login": "Логин",
-          "password": "Пароль",
-          "host": "Сервер API",
-          "interval": "Интервал обновления (сек)",
-          "template_path": "Путь к исходному шаблону M3U",
-          "output_path": "Путь сохранения готового M3U"
+          "login": "Login",
+          "password": "Password",
+          "host": "API Server",
+          "interval": "Update interval (sec)",
+          "template_path": "Source M3U template path",
+          "output_path": "Output M3U file path"
         }
       }
     },
     "error": {
-      "cannot_connect": "Не удалось подключиться к серверу IDC",
-      "invalid_auth": "Неверный логин или пароль"
+      "cannot_connect": "Failed to connect to the IDC server",
+      "invalid_auth": "Invalid login or password"
     }
   }
 }
