@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-import tempfile
 from urllib.parse import quote, unquote
 
 import aiohttp
@@ -35,7 +34,7 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
 
 
 def _resolve_ha_path(hass: HomeAssistant, raw_path: str) -> str:
-    """Преобразует относительный путь (например 'www/idc_tv.m3u') в полный путь внутри /config."""
+    """Преобразует относительный путь в полный путь внутри директории /config."""
     if os.path.isabs(raw_path):
         return raw_path
     return hass.config.path(raw_path)
@@ -250,6 +249,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 def _update_playlist_file(
     template_path: str, output_path: str, new_domain: str, new_token: str
 ) -> None:
+    """Обновление домена и токена ss в M3U-плейлисте."""
     if not os.path.exists(template_path):
         _LOGGER.warning(
             "Шаблон %s не найден, создаю базовый плейлист по умолчанию.", template_path
@@ -288,8 +288,9 @@ def _update_playlist_file(
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
 
-    fd, tmp_path = tempfile.mkstemp(dir=output_dir or None, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
-            tmp_file.writelines(updated_lines)
-        os.replace(tmp_path, output_path)
+    tmp_path = f"{output_path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as tmp_file:
+        tmp_file.writelines(updated_lines)
+    os.replace(tmp_path, output_path)
+
+
