@@ -63,3 +63,16 @@ https://iptv-live.idc.md/hls/2/live1.m3u8?ss=TOKEN_PLACEHOLDER
 ## Disclaimer
 
 This project is an unofficial integration created for personal convenience and is not affiliated with or endorsed by IDC.
+
+## 🌐 Localization
+
+The integration natively supports languages using the Home Assistant internal translation schema.
+* 🇬🇧 English (`en.json`)
+* 🇷🇺 Russian (`ru.json`)
+---
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+---
+Transform your router management experience 🏠, and monitor your fiber line connection with **Huawei WAP Control** today!
+
