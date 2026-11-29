@@ -18,5 +18,25 @@
       "cannot_connect": "Failed to connect to the IDC server",
       "invalid_auth": "Invalid login or password"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "IDC TV Options",
+        "description": "Modify session parameters and playlist file paths.",
+        "data": {
+          "login": "Login",
+          "password": "Password",
+          "host": "API Server",
+          "interval": "Update interval (sec)",
+          "template_path": "Source M3U template path",
+          "output_path": "Output M3U file path"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the IDC server",
+      "invalid_auth": "Invalid login or password"
+    }
   }
 }
