@@ -1,26 +1,32 @@
+from __future__ import annotations
+
 from datetime import timedelta
+import json
 import logging
 import os
 import re
-from urllib.parse import unquote, quote
+import tempfile
+from urllib.parse import quote, unquote
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
-    DOMAIN,
     CONF_HOST,
-    CONF_LOGIN,
-    CONF_PASSWORD,
     CONF_INTERVAL,
-    CONF_TEMPLATE_PATH,
+    CONF_LOGIN,
     CONF_OUTPUT_PATH,
+    CONF_PASSWORD,
+    CONF_TEMPLATE_PATH,
     DEFAULT_HOST,
-    DEFAULT_TEMPLATE_PATH,
+    DEFAULT_INTERVAL,
     DEFAULT_OUTPUT_PATH,
+    DEFAULT_TEMPLATE_PATH,
+    DOMAIN,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,31 +34,47 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
 
 
+def _resolve_ha_path(hass: HomeAssistant, raw_path: str) -> str:
+    """Преобразует относительный путь (например 'www/idc_tv.m3u') в полный путь внутри /config."""
+    if os.path.isabs(raw_path):
+        return raw_path
+    return hass.config.path(raw_path)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    host = entry.data.get(CONF_HOST, DEFAULT_HOST)
-    login = entry.data.get(CONF_LOGIN)
-    password = entry.data.get(CONF_PASSWORD)
-    interval = entry.data.get(CONF_INTERVAL, 5)
-    template_path = entry.data.get(CONF_TEMPLATE_PATH, DEFAULT_TEMPLATE_PATH)
-    output_path = entry.data.get(CONF_OUTPUT_PATH, DEFAULT_OUTPUT_PATH)
+    """Настройка интеграции IDC IPTV Proxy."""
+    cfg = {**entry.data, **entry.options}
+
+    host = cfg.get(CONF_HOST, DEFAULT_HOST)
+    login = cfg.get(CONF_LOGIN)
+    password = cfg.get(CONF_PASSWORD)
+    interval = cfg.get(CONF_INTERVAL, DEFAULT_INTERVAL)
+    template_path = _resolve_ha_path(
+        hass, cfg.get(CONF_TEMPLATE_PATH, DEFAULT_TEMPLATE_PATH)
+    )
+    output_path = _resolve_ha_path(
+        hass, cfg.get(CONF_OUTPUT_PATH, DEFAULT_OUTPUT_PATH)
+    )
 
     if not login or not password:
-        from homeassistant.exceptions import ConfigEntryError
         raise ConfigEntryError("В конфигурации не заданы логин и пароль IDC")
 
-    # Интервал обновления в секундах, но не чаще 30 с, чтобы не долбить API при сбоях
     interval = max(30, int(interval))
 
     session = aiohttp.ClientSession(
         cookie_jar=aiohttp.CookieJar(unsafe=True),
         headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/130.0.0.0 Safari/537.36"
+            ),
             "Referer": "https://idc.md",
             "Origin": "https://idc.md",
         },
     )
 
-    state = {
+    state: dict[str, str | None] = {
         "ss": None,
         "domain": "iptv-live.idc.md",
     }
@@ -64,10 +86,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "pass": password,
             "settings": "all",
         }
-        async with session.get(url=login_url, params=params, timeout=15) as resp:
+        timeout = aiohttp.ClientTimeout(total=15)
+
+        async with session.get(url=login_url, params=params, timeout=timeout) as resp:
             resp.raise_for_status()
             login_text = await resp.text()
-            login_data = await resp.json(content_type=None)
+
+        login_data: dict = {}
+        try:
+            parsed = json.loads(login_text)
+            if isinstance(parsed, dict):
+                login_data = parsed
+        except json.JSONDecodeError:
+            pass
 
         ssid = (
             login_data.get("sid")
@@ -86,16 +117,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not ssid:
             raise UpdateFailed("API IDC не вернул токен сессии (sid)")
 
-        domain = state["domain"]
+        domain = state["domain"] or "iptv-live.idc.md"
         domains = re.findall(r"(iptv-[a-z0-9-]+\.idc\.md)", login_text, re.IGNORECASE)
         stream_domains = [d for d in domains if not d.lower().startswith("iptvn.")]
         if stream_domains:
-            domain = stream_domains[0]
+            domain = stream_domains
 
         async with session.get(
             f"https://{host}/api/json/get_url",
             params={"SSID": ssid, "cid": "2"},
-            timeout=15,
+            timeout=timeout,
         ) as resp:
             resp.raise_for_status()
             url_text = await resp.text()
@@ -108,7 +139,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         encoded_ticket = quote(raw_ticket, safe="")
 
         index_url = f"https://{domain}/hls/2/index.m3u8?ticket={encoded_ticket}"
-        async with session.get(index_url, timeout=15) as m3u8_resp:
+        async with session.get(index_url, timeout=timeout) as m3u8_resp:
             m3u8_resp.raise_for_status()
             final_url = str(m3u8_resp.url)
             m3u8_body = await m3u8_resp.text()
@@ -123,16 +154,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         return m_ss.group(1), domain
 
-    async def _check_stream_alive(domain: str, ss_token: str) -> bool:
+    async def _check_stream_alive(domain: str, ss_token: str) -> bool | None:
         test_url = f"https://{domain}/hls/2/live1.m3u8?ss={ss_token}"
+        timeout = aiohttp.ClientTimeout(total=8)
         try:
-            async with session.get(test_url, timeout=5) as resp:
+            async with session.get(test_url, timeout=timeout) as resp:
                 if resp.status == 200:
                     body = await resp.text()
                     return "#EXTM3U" in body
+                if resp.status in (401, 403, 404):
+                    return False
         except (TimeoutError, aiohttp.ClientError):
-            # сеть моргнула — это не признак протухшего токена
-            pass
+            return None
         return False
 
     async def _async_update_data():
@@ -140,14 +173,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             current_ss = state["ss"]
             current_domain = state["domain"]
 
-            if current_ss and await _check_stream_alive(current_domain, current_ss):
-                return state
+            if current_ss and current_domain:
+                alive = await _check_stream_alive(current_domain, current_ss)
+                if alive is True:
+                    return state
+                if alive is None:
+                    raise UpdateFailed("Временный сбой сети при проверке потока IDC")
 
             new_ss, new_domain = await _login_and_get_token()
             if not new_ss:
                 raise UpdateFailed("API IDC не вернул токен потока (ss)")
 
-            if not await _check_stream_alive(new_domain, new_ss):
+            if await _check_stream_alive(new_domain, new_ss) is not True:
                 raise UpdateFailed(
                     "Новый токен не прошёл проверку live1.m3u8 — возможно, лимит сессий или смена домена"
                 )
@@ -170,12 +207,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return state
 
         except aiohttp.ClientResponseError as err:
-            # 401/403 — токен протух или сессия сброшена: сбрасываем и перелогиниваемся в следующий раз
             if err.status in (401, 403):
                 state["ss"] = None
-            raise UpdateFailed(f"Ошибка HTTP {err.status} при работе с IDC: {err}") from err
+            raise UpdateFailed(
+                f"Ошибка HTTP {err.status} при работе с IDC: {err}"
+            ) from err
+        except UpdateFailed:
+            raise
         except Exception as err:
-            # при сетевых сбоях токен не трогаем — возможно, просто сеть моргнула
             raise UpdateFailed(f"Ошибка поддержания сессии IDC IPTV: {err}") from err
 
     coordinator = DataUpdateCoordinator(
@@ -199,7 +238,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Перезагрузка интеграции при изменении настроек."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 def _update_playlist_file(
@@ -229,25 +274,22 @@ def _update_playlist_file(
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("http"):
-            line = re.sub(r"^(https?://)[^/]+", rf"\g<1>{new_domain}", line)
-            if "ss=" in line:
-                line = re.sub(r"([?&]ss=)[^&\s]+", rf"\g<1>{new_token}", line)
+            line_ending = line[len(stripped) :]
+            updated = re.sub(r"^(https?://)[^/]+", rf"\g<1>{new_domain}", stripped)
+            if "ss=" in updated:
+                updated = re.sub(r"([?&]ss=)[^&\s]+", rf"\g<1>{new_token}", updated)
             else:
-                sep = "&" if "?" in line else "?"
-                line = f"{stripped}{sep}ss={new_token}\n"
+                sep = "&" if "?" in updated else "?"
+                updated = f"{updated}{sep}ss={new_token}"
+            line = f"{updated}{line_ending}"
         updated_lines.append(line)
 
     output_dir = os.path.dirname(output_path)
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as file:
-        file.writelines(updated_lines)
 
-
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        entry_data = hass.data[DOMAIN].pop(entry.entry_id, None)
-        if entry_data and "session" in entry_data:
-            await entry_data["session"].close()
-    return unload_ok
+    fd, tmp_path = tempfile.mkstemp(dir=output_dir or None, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            tmp_file.writelines(updated_lines)
+        os.replace(tmp_path, output_path)
