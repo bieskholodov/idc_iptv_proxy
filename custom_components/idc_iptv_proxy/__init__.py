@@ -5,7 +5,7 @@ import json
 import logging
 import os
 import re
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -120,7 +120,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         domains = re.findall(r"(iptv-[a-z0-9-]+\.idc\.md)", login_text, re.IGNORECASE)
         stream_domains = [d for d in domains if not d.lower().startswith("iptvn.")]
         if stream_domains:
-            domain = stream_domains
+            # IDC may return multiple hostnames; downstream requests need one hostname.
+            domain = stream_domains[0]
 
         async with session.get(
             f"https://{host}/api/json/get_url",
@@ -273,15 +274,20 @@ def _update_playlist_file(
     updated_lines = []
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("http"):
-            line_ending = line[len(stripped) :]
-            updated = re.sub(r"^(https?://)[^/]+", rf"\g<1>{new_domain}", stripped)
-            if "ss=" in updated:
-                updated = re.sub(r"([?&]ss=)[^&\s]+", rf"\g<1>{new_token}", updated)
-            else:
-                sep = "&" if "?" in updated else "?"
-                updated = f"{updated}{sep}ss={new_token}"
-            line = f"{updated}{line_ending}"
+        # Only rewrite IDC HLS stream URLs. Leave logos, EPG URLs, and other
+        # HTTP resources untouched.
+        if stripped.startswith(("http://", "https://")):
+            parsed = urlsplit(stripped)
+            if re.fullmatch(r"/hls/[^/]+/(?:live1\\.m3u8|index\\.m3u8)", parsed.path):
+                query = [
+                    (key, value)
+                    for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+                    if key.lower() != "ss"
+                ]
+                query.append(("ss", new_token))
+                updated = urlunsplit((parsed.scheme, new_domain, parsed.path, urlencode(query), parsed.fragment))
+                line_ending = line[len(stripped) :]
+                line = f"{updated}{line_ending}"
         updated_lines.append(line)
 
     output_dir = os.path.dirname(output_path)
