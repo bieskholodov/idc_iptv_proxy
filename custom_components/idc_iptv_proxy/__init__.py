@@ -278,7 +278,7 @@ def _update_playlist_file(
         # HTTP resources untouched.
         if stripped.startswith(("http://", "https://")):
             parsed = urlsplit(stripped)
-            if re.fullmatch(r"/hls/[^/]+/(?:live1\\.m3u8|index\\.m3u8)", parsed.path):
+            if parsed.hostname and parsed.hostname.lower().endswith(".idc.md") and re.fullmatch(r"/hls/[^/]+/(?:live1\.m3u8|index\.m3u8)", parsed.path):
                 query = [
                     (key, value)
                     for key, value in parse_qsl(parsed.query, keep_blank_values=True)
