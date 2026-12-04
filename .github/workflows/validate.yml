@@ -1,0 +1,30 @@
+name: Validate integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python files
+        run: python -m compileall -q custom_components/idc_iptv_proxy
+      - name: Validate JSON
+        run: |
+          python -m json.tool custom_components/idc_iptv_proxy/manifest.json >/dev/null
+          python -m json.tool custom_components/idc_iptv_proxy/strings.json >/dev/null
+          python -m json.tool custom_components/idc_iptv_proxy/translations/en.json >/dev/null
+          python -m json.tool custom_components/idc_iptv_proxy/translations/ru.json >/dev/null
+          python -m json.tool hacs.json >/dev/null
+      - name: Ensure tracked templates contain no session tokens
+        run: |
+          if grep -Eiq '([?&]ss=)[a-f0-9]{32}' idc_template.m3u idc_template.txt; then
+            echo "A session token was found in a tracked template."
+            exit 1
+          fi
