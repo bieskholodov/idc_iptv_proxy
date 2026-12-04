@@ -1,0 +1,6 @@
+# Generated playlist contains temporary session tokens
+idc_tv.m3u
+www/idc_tv.m3u
+*.tmp
+__pycache__/
+*.py[cod]
