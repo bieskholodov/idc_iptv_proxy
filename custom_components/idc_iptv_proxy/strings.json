@@ -3,12 +3,12 @@
     "step": {
       "user": {
         "title": "IDC TV Connection",
-        "description": "Enter your IDC IPTV account credentials to maintain the session and update the domain and token in the playlist.",
+        "description": "Enter IDC IPTV credentials. The integration maintains the session and updates tokens only in HLS stream URLs.",
         "data": {
           "login": "Login",
           "password": "Password",
           "host": "API Server",
-          "interval": "Update interval (sec)",
+          "interval": "Session check interval (30–3600 sec)",
           "template_path": "Source M3U template path",
           "output_path": "Output M3U file path"
         }
@@ -23,7 +23,7 @@
     "step": {
       "init": {
         "title": "IDC TV Options",
-        "description": "Modify session parameters and playlist file paths.",
+        "description": "Configure the API host, check interval (30–3600 seconds), and M3U template/output paths.",
         "data": {
           "login": "Login",
           "password": "Password",
