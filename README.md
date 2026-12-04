@@ -1,78 +1,101 @@
-# IDC IPTV Proxy for Home Assistant
+# IDC IPTV Proxy для Home Assistant
 
-A custom Home Assistant integration (`idc_iptv_proxy`) that automatically authenticates with the IDC IPTV API, retrieves a live stream session token (`ss`), keeps the session active via periodic heartbeats, and dynamically updates a local M3U playlist file.
+[![Hassfest](https://github.com/bieskholodov/idc_iptv_proxy/actions/workflows/hassfest.yml/badge.svg)](https://github.com/bieskholodov/idc_iptv_proxy/actions/workflows/hassfest.yml)
+[![HACS](https://github.com/bieskholodov/idc_iptv_proxy/actions/workflows/hacs.yml/badge.svg)](https://github.com/bieskholodov/idc_iptv_proxy/actions/workflows/hacs.yml)
 
-## Features
+Неофициальная интеграция Home Assistant для IDC IPTV. Она авторизуется на сервере IDC, получает временный токен потоков, проверяет доступность сессии и формирует локальный M3U-плейлист для IPTV-плееров.
 
-- **Automatic Authentication:** Logs into the IDC IPTV portal API (`iptvn.idc.md` by default) and exchanges session tickets for a live HLS stream token (`ss`).
-- **Session Keep-Alive:** Pings the stream endpoint at regular intervals to prevent token expiration.
-- **Dynamic M3U Generation:** Updates stream domains and authentication tokens inside a customizable M3U template file.
-- **Auto-Template Creation:** Automatically generates a starter template with basic channels (Russia 1, TSV) if no template file exists yet.
+> **Важно о безопасности:** токены `ss` — временные секреты доступа к потокам. Не публикуйте сгенерированный плейлист, логины, пароли или диагностические данные. В репозитории хранится только шаблон без действующих токенов; файл результата создаётся на вашем Home Assistant.
 
-## Installation
+## Возможности
 
-### Manual Installation
-1. Copy the `idc_iptv_proxy` folder into your Home Assistant `config/custom_components/` directory.
-   Your file structure should look like this:
-```text
-config/
-└── custom_components/
-    └── idc_iptv_proxy/
-        ├── __init__.py
-        ├── binary_sensor.py
-        ├── config_flow.py
-        ├── const.py
-        ├── diagnostics.py
-        └── manifest.json
-```
-2. Restart Home Assistant.
-3. Go to **Settings** → **Devices & Services** → **Add Integration**.
-4. Search for **IDC IPTV Proxy** and complete the configuration form.
+- Авторизация в API IDC и получение токена потоков.
+- Проверка активной сессии и повторная авторизация при истечении токена.
+- Автоматическое обновление ссылок на HLS-потоки в M3U-шаблоне.
+- Сохранение логотипов, EPG-ссылок и других HTTP-ресурсов без изменений.
+- Настраиваемые сервер API, интервал обновления и пути к файлам.
+- Датчик состояния интеграции и диагностические данные с маскированием учётных данных.
 
-## Configuration Parameters
+## Установка через HACS
 
-| Parameter | Key | Default Value | Description |
-| :--- | :--- | :--- | :--- |
-| **API Host** | `host` | `iptvn.idc.md` | IDC IPTV portal API domain. |
-| **Login** | `login` | *(Required)* | Your IDC IPTV account username. |
-| **Password** | `password` | *(Required)* | Your IDC IPTV account password. |
-| **Update Interval** | `interval` | `60` | Check interval in seconds (capped at `8` seconds internally to keep the stream alive). |
-| **Template Path** | `template_path` | `/share/idc_template.m3u` | Path to the base M3U template file. |
-| **Output Path** | `output_path` | `/share/idc_tv.m3u` | Path where the ready-to-use M3U playlist with active tokens is saved. |
+1. Откройте HACS в Home Assistant.
+2. Добавьте пользовательский репозиторий `bieskholodov/idc_iptv_proxy` с категорией **Integration**.
+3. Установите **IDC IPTV Proxy**.
+4. Перезапустите Home Assistant.
+5. Откройте **Настройки → Устройства и службы → Добавить интеграцию** и найдите **IDC IPTV Proxy**.
 
-## Adding Electronic Program Guide (EPG)
+Если репозиторий ещё не отображается в HACS, используйте ручную установку ниже.
 
-To enable TV guide data in your IPTV player, add the `url-tvg` attribute to the `#EXTM3U` header in your `/share/idc_template.m3u` file and ensure `tvg-name` matches the channel title:
+## Ручная установка
+
+1. Скопируйте каталог `custom_components/idc_iptv_proxy` в `<HA config>/custom_components/idc_iptv_proxy`.
+2. Убедитесь, что внутри каталога находятся `manifest.json`, `config_flow.py`, `__init__.py`, `const.py`, `binary_sensor.py`, `diagnostics.py`, `strings.json` и каталог `translations`.
+3. Перезапустите Home Assistant.
+4. Добавьте интеграцию через **Настройки → Устройства и службы**.
+
+## Настройка
+
+При первом добавлении укажите параметры:
+
+| Параметр | По умолчанию | Описание |
+| --- | --- | --- |
+| Логин | — | Логин аккаунта IDC |
+| Пароль | — | Пароль аккаунта IDC |
+| Сервер API | `iptvn.idc.md` | Имя хоста API IDC без `https://` |
+| Интервал обновления | `60` секунд | Частота проверки сессии; допустимо от 30 до 3600 секунд |
+| Путь к шаблону | `www/idc_template.m3u` | M3U-шаблон относительно каталога конфигурации HA либо абсолютный путь |
+| Путь к результату | `www/idc_tv.m3u` | Создаваемый плейлист относительно каталога конфигурации HA либо абсолютный путь |
+
+Относительные пути считаются от каталога конфигурации Home Assistant. При настройках по умолчанию файлы находятся в `<HA config>/www/`.
+
+### M3U-шаблон
+
+Создайте `<HA config>/www/idc_template.m3u` и поместите туда список каналов. Пример:
 
 ```m3u
-#EXTM3U url-tvg="http://epg.one/epg2.xml.gz"
+#EXTM3U
 #EXTINF:-1 tvg-id="1" tvg-name="Россия 1" tvg-logo="https://iptvn.idc.md/img/ico/png/1_512.png" group-title="Общий",Россия 1
-https://iptv-live.idc.md/hls/1/live1.m3u8?ss=TOKEN_PLACEHOLDER
+https://iptv-live.idc.md/hls/1/live1.m3u8
 #EXTINF:-1 tvg-id="2" tvg-name="ТСВ" tvg-logo="https://iptvn.idc.md/img/ico/png/2_512.png" group-title="Общий",ТСВ
-https://iptv-live.idc.md/hls/2/live1.m3u8?ss=TOKEN_PLACEHOLDER
+https://iptv-live.idc.md/hls/2/live1.m3u8
 ```
 
-> **Tip:** If you want to serve the generated playlist over HTTP to local network devices (Smart TVs, phones, media boxes), set the **Output Path** to `/config/www/idc_tv.m3u`. It will then be accessible at `http://<YOUR_HA_IP>:8123/local/idc_tv.m3u`.
+Не добавляйте в шаблон рабочий параметр `ss`: интеграция добавит актуальный токен автоматически. Меняются только ссылки на IDC HLS-потоки вида `/hls/<channel-id>/live1.m3u8` или `/hls/<channel-id>/index.m3u8`. Ссылки на логотипы и EPG не переписываются.
 
-## Usage in IPTV Players
+Чтобы подключить программу передач, укажите атрибут `url-tvg` в заголовке `#EXTM3U`, например:
 
-1. Open your preferred IPTV client (Televizo, OTT Navigator, TiviMate, VLC, etc.).
-2. Add a new playlist using the local path (`/share/idc_tv.m3u`) or your Home Assistant HTTP URL (`http://<YOUR_HA_IP>:8123/local/idc_tv.m3u`).
-3. If the TV guide timing is off by an hour, adjust the **EPG Time Shift** setting in your player (e.g., `-1` hour for UTC+2).
+```m3u
+#EXTM3U url-tvg="https://example.org/epg.xml"
+```
 
-## Disclaimer
+Замените адрес на URL своего EPG-файла.
 
-This project is an unofficial integration created for personal convenience and is not affiliated with or endorsed by IDC.
+## Использование плейлиста
 
-## 🌐 Localization
+При стандартном пути результат будет создан в `<HA config>/www/idc_tv.m3u` и доступен через Home Assistant по адресу:
 
-The integration natively supports languages using the Home Assistant internal translation schema.
-* 🇬🇧 English (`en.json`)
-* 🇷🇺 Russian (`ru.json`)
----
-## License
+`http://<HA_IP>:8123/local/idc_tv.m3u`
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
----
-Transform your router management experience 🏠, and monitor your fiber line connection with **Huawei WAP Control** today!
+Вместо `<HA_IP>` укажите адрес Home Assistant в своей сети. Если используется HTTPS или нестандартный порт, используйте соответствующий адрес. Добавьте эту ссылку в Televizo, OTT Navigator, TiviMate, VLC или другой совместимый IPTV-плеер.
 
+Файл результата содержит актуальные токены и не должен публиковаться или добавляться в Git. При изменении путей проверьте, что Home Assistant может создавать каталог и записывать файл.
+
+## Диагностика и устранение неполадок
+
+- **Не проходит авторизация:** проверьте логин и пароль, доступность API IDC и имя сервера.
+- **Плейлист не создаётся:** проверьте путь шаблона, путь результата и права записи.
+- **Ссылки перестали работать:** убедитесь, что сессия IDC активна; проверьте журналы Home Assistant и доступность потоков у провайдера.
+- **Плейлист устарел после изменения шаблона:** перезагрузите интеграцию или Home Assistant, чтобы инициировать обновление.
+- **Интервал:** минимальное значение — 30 секунд; максимальное — 3600 секунд.
+
+Для сообщения об ошибке приложите версию Home Assistant, версию интеграции и очищенные журналы. Не публикуйте пароль, SID, токен `ss` или полный сгенерированный M3U-файл.
+
+## Приватность и ограничения
+
+Интеграция взаимодействует с внешним API IDC и зависит от его доступности и формата ответов. Она не предоставляет телевизионный контент и не гарантирует доступность конкретных каналов. Используйте её только с учётной записью и услугами, к которым у вас есть законный доступ.
+
+Проект не связан с IDC и не поддерживается этой компанией.
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE).
