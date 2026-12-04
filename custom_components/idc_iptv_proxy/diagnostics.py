@@ -50,8 +50,13 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry_data["coordinator"]
     state = coordinator.data or {}
 
-    template_path = entry.data.get(CONF_TEMPLATE_PATH, DEFAULT_TEMPLATE_PATH)
-    output_path = entry.data.get(CONF_OUTPUT_PATH, DEFAULT_OUTPUT_PATH)
+    cfg = {**entry.data, **entry.options}
+    template_path = cfg.get(CONF_TEMPLATE_PATH, DEFAULT_TEMPLATE_PATH)
+    output_path = cfg.get(CONF_OUTPUT_PATH, DEFAULT_OUTPUT_PATH)
+    if not os.path.isabs(template_path):
+        template_path = hass.config.path(template_path)
+    if not os.path.isabs(output_path):
+        output_path = hass.config.path(output_path)
 
     template_info = await hass.async_add_executor_job(_get_file_info, template_path)
     output_info = await hass.async_add_executor_job(_get_file_info, output_path)
